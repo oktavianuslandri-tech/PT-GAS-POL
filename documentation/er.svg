@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="800" viewBox="0 0 1000 800" role="img" aria-labelledby="title description">
+  <title id="title">ER - Supplier</title>
+  <desc id="description">Supplier catalog and purchase order entities, including warehouse identifiers on order items.</desc>
+  <style>
+    text { font-family: Arial, sans-serif; fill: #181818; }
+    .title { font-size: 24px; font-weight: 700; }
+    .entity { fill: #f7f7f7; stroke: #181818; stroke-width: 1.5; }
+    .header { fill: #e7eef8; stroke: #181818; stroke-width: 1.5; }
+    .name { font-size: 18px; font-weight: 700; }
+    .field { font-size: 15px; }
+    .relation { stroke: #181818; stroke-width: 1.5; fill: none; }
+    .cardinality { font-size: 14px; font-weight: 700; }
+  </style>
+  <text class="title" x="500" y="42" text-anchor="middle">ER - Supplier</text>
+
+  <path class="relation" d="M250 310 V490"/>
+  <text class="cardinality" x="265" y="330">1</text>
+  <text class="cardinality" x="265" y="480">0..*</text>
+  <path class="relation" d="M450 200 H550"/>
+  <text class="cardinality" x="462" y="188">1</text>
+  <text class="cardinality" x="522" y="188">0..*</text>
+  <path class="relation" d="M750 360 V490"/>
+  <text class="cardinality" x="765" y="380">1</text>
+  <text class="cardinality" x="765" y="480">1..*</text>
+
+  <g>
+    <rect class="entity" x="50" y="90" width="400" height="220" rx="4"/>
+    <rect class="header" x="50" y="90" width="400" height="42" rx="4"/>
+    <text class="name" x="250" y="118" text-anchor="middle">suppliers</text>
+    <text class="field" x="70" y="160">id : uuid «PK»</text>
+    <text class="field" x="70" y="185">code : varchar «UK»</text>
+    <text class="field" x="70" y="210">name : varchar</text>
+    <text class="field" x="70" y="235">contact : varchar</text>
+    <text class="field" x="70" y="260">address : text</text>
+    <text class="field" x="70" y="285">is_active : bool</text>
+  </g>
+
+  <g>
+    <rect class="entity" x="50" y="490" width="400" height="230" rx="4"/>
+    <rect class="header" x="50" y="490" width="400" height="42" rx="4"/>
+    <text class="name" x="250" y="518" text-anchor="middle">supplier_products</text>
+    <text class="field" x="70" y="560">id : uuid «PK»</text>
+    <text class="field" x="70" y="585">supplier_id : uuid «FK»</text>
+    <text class="field" x="70" y="610">commodity_id : varchar(128)</text>
+    <text class="field" x="70" y="635">price : numeric(14,2)</text>
+    <text class="field" x="70" y="660">lead_time_days : int</text>
+    <text class="field" x="70" y="700">UK (supplier_id, commodity_id)</text>
+  </g>
+
+  <g>
+    <rect class="entity" x="550" y="90" width="400" height="270" rx="4"/>
+    <rect class="header" x="550" y="90" width="400" height="42" rx="4"/>
+    <text class="name" x="750" y="118" text-anchor="middle">purchase_orders</text>
+    <text class="field" x="570" y="160">id : uuid «PK»</text>
+    <text class="field" x="570" y="185">po_number : varchar «UK»</text>
+    <text class="field" x="570" y="210">supplier_id : uuid «FK»</text>
+    <text class="field" x="570" y="235">warehouse_id : uuid (nullable for multiple)</text>
+    <text class="field" x="570" y="260">purchase_request_id : varchar(128) «UK»</text>
+    <text class="field" x="570" y="285">status : enum</text>
+    <text class="field" x="570" y="310">total : numeric(14,2)</text>
+    <text class="field" x="570" y="335">created_at : timestamp</text>
+  </g>
+
+  <g>
+    <rect class="entity" x="550" y="490" width="400" height="220" rx="4"/>
+    <rect class="header" x="550" y="490" width="400" height="42" rx="4"/>
+    <text class="name" x="750" y="518" text-anchor="middle">purchase_order_items</text>
+    <text class="field" x="570" y="560">id : uuid «PK»</text>
+    <text class="field" x="570" y="585">purchase_order_id : uuid «FK»</text>
+    <text class="field" x="570" y="610">commodity_id : varchar(128)</text>
+    <text class="field" x="570" y="635">warehouse_id : uuid (nullable)</text>
+    <text class="field" x="570" y="660">quantity : int</text>
+    <text class="field" x="570" y="685">unit_price : numeric(14,2)</text>
+  </g>
+</svg>

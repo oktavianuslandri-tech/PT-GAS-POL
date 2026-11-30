@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Warehouse;
+namespace Supplier;
 
 use PDO;
 use PDOException;
@@ -17,7 +17,7 @@ final class Database
 
         $host = getenv('DB_HOST') ?: '127.0.0.1';
         $port = getenv('DB_PORT') ?: '3306';
-        $name = getenv('DB_NAME') ?: 'db_warehouse';
+        $name = getenv('DB_NAME') ?: 'db_supplier';
         $charset = getenv('DB_CHARSET') ?: 'utf8mb4';
         $user = getenv('DB_USER') ?: 'root';
         $password = getenv('DB_PASSWORD') ?: '';
@@ -30,7 +30,7 @@ final class Database
                 PDO::ATTR_EMULATE_PREPARES => false,
             ]);
         } catch (PDOException $exception) {
-            throw new \RuntimeException('Unable to connect to the warehouse database', 0, $exception);
+            throw new \RuntimeException('Unable to connect to the supplier database', 0, $exception);
         }
 
         return $connection;

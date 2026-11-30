@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Warehouse;
+namespace Supplier;
 
 final class Config
 {

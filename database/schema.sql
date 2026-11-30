@@ -1,109 +1,63 @@
-CREATE DATABASE IF NOT EXISTS db_warehouse
+CREATE DATABASE IF NOT EXISTS db_supplier
   CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE db_warehouse;
+USE db_supplier;
 
-CREATE TABLE IF NOT EXISTS warehouses (
+CREATE TABLE IF NOT EXISTS suppliers (
   id CHAR(36) NOT NULL PRIMARY KEY,
   code VARCHAR(64) NOT NULL UNIQUE,
   name VARCHAR(150) NOT NULL,
-  address VARCHAR(500) NULL,
+  contact VARCHAR(255) NULL,
+  address TEXT NULL,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS warehouse_stocks (
-  warehouse_id CHAR(36) NOT NULL,
-  product_id VARCHAR(128) NOT NULL,
-  quantity BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  reserved BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  min_stock BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (warehouse_id, product_id),
-  CONSTRAINT fk_stock_warehouse FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) ON DELETE RESTRICT,
-  CONSTRAINT chk_stock_reserved CHECK (reserved <= quantity)
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS stock_movements (
+CREATE TABLE IF NOT EXISTS supplier_products (
   id CHAR(36) NOT NULL PRIMARY KEY,
-  warehouse_id CHAR(36) NOT NULL,
-  product_id VARCHAR(128) NOT NULL,
-  movement_type ENUM('IN', 'OUT', 'RESERVE', 'RELEASE') NOT NULL,
-  quantity BIGINT UNSIGNED NOT NULL,
-  reference_type VARCHAR(40) NOT NULL,
-  reference_id VARCHAR(128) NOT NULL,
-  quantity_before BIGINT UNSIGNED NOT NULL,
-  quantity_after BIGINT UNSIGNED NOT NULL,
-  reserved_before BIGINT UNSIGNED NOT NULL,
-  reserved_after BIGINT UNSIGNED NOT NULL,
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  INDEX idx_movement_product (warehouse_id, product_id, created_at),
-  INDEX idx_movement_reference (reference_type, reference_id),
-  CONSTRAINT fk_movement_warehouse FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) ON DELETE RESTRICT
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS warehouse_restock_orders (
-  id VARCHAR(128) NOT NULL PRIMARY KEY,
-  warehouse_id CHAR(36) NOT NULL,
-  retail_id VARCHAR(128) NOT NULL,
-  status ENUM('WAITING_SUPPLIER', 'RESERVED', 'SHIPPED', 'REJECTED') NOT NULL,
-  rejection_reason VARCHAR(500) NULL,
+  supplier_id CHAR(36) NOT NULL,
+  commodity_id VARCHAR(128) NOT NULL,
+  price DECIMAL(14,2) NOT NULL,
+  lead_time_days INT UNSIGNED NOT NULL DEFAULT 0,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  INDEX idx_restock_status (status, created_at),
-  CONSTRAINT fk_restock_warehouse FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) ON DELETE RESTRICT
+  UNIQUE KEY uq_supplier_product (supplier_id, commodity_id),
+  INDEX idx_supplier_product_commodity (commodity_id),
+  CONSTRAINT chk_supplier_product_price CHECK (price >= 0),
+  CONSTRAINT fk_supplier_product_supplier FOREIGN KEY (supplier_id)
+    REFERENCES suppliers(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS warehouse_restock_order_items (
-  restock_order_id VARCHAR(128) NOT NULL,
-  product_id VARCHAR(128) NOT NULL,
-  quantity BIGINT UNSIGNED NOT NULL,
-  PRIMARY KEY (restock_order_id, product_id),
-  CONSTRAINT fk_restock_item_order FOREIGN KEY (restock_order_id)
-    REFERENCES warehouse_restock_orders(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS purchase_requests (
+CREATE TABLE IF NOT EXISTS purchase_orders (
   id CHAR(36) NOT NULL PRIMARY KEY,
-  po_id VARCHAR(128) NULL UNIQUE,
-  supplier_id VARCHAR(128) NOT NULL,
-  status ENUM('REQUESTED', 'CONFIRMED', 'SHIPPED', 'DELIVERED', 'PARTIALLY_RECEIVED', 'RECEIVED')
-    NOT NULL DEFAULT 'REQUESTED',
+  po_number VARCHAR(64) NOT NULL UNIQUE,
+  supplier_id CHAR(36) NOT NULL,
+  warehouse_id CHAR(36) NULL,
+  purchase_request_id VARCHAR(128) NOT NULL UNIQUE,
+  status ENUM('CREATED', 'CONFIRMED', 'SHIPPED', 'DELIVERED', 'CANCELLED')
+    NOT NULL DEFAULT 'CREATED',
+  total DECIMAL(14,2) NOT NULL DEFAULT 0,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  INDEX idx_purchase_status (status, created_at)
+  INDEX idx_purchase_orders_supplier_status (supplier_id, status, created_at),
+  CONSTRAINT chk_purchase_order_total CHECK (total >= 0),
+  CONSTRAINT fk_purchase_order_supplier FOREIGN KEY (supplier_id)
+    REFERENCES suppliers(id) ON DELETE RESTRICT
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS purchase_request_items (
-  purchase_request_id CHAR(36) NOT NULL,
-  warehouse_id CHAR(36) NOT NULL,
-  product_id VARCHAR(128) NOT NULL,
-  quantity BIGINT UNSIGNED NOT NULL,
-  received_quantity BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  PRIMARY KEY (purchase_request_id, warehouse_id, product_id),
-  CONSTRAINT chk_received_le_ordered CHECK (received_quantity <= quantity),
-  CONSTRAINT fk_purchase_item_request FOREIGN KEY (purchase_request_id)
-    REFERENCES purchase_requests(id) ON DELETE CASCADE,
-  CONSTRAINT fk_purchase_item_warehouse FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) ON DELETE RESTRICT
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS goods_receipts (
+CREATE TABLE IF NOT EXISTS purchase_order_items (
   id CHAR(36) NOT NULL PRIMARY KEY,
-  purchase_request_id CHAR(36) NOT NULL,
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_goods_receipt_request FOREIGN KEY (purchase_request_id)
-    REFERENCES purchase_requests(id) ON DELETE RESTRICT
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS goods_receipt_items (
-  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-  goods_receipt_id CHAR(36) NOT NULL,
-  warehouse_id CHAR(36) NOT NULL,
-  product_id VARCHAR(128) NOT NULL,
-  quantity BIGINT UNSIGNED NOT NULL,
-  CONSTRAINT fk_goods_receipt_item_receipt FOREIGN KEY (goods_receipt_id)
-    REFERENCES goods_receipts(id) ON DELETE CASCADE,
-  CONSTRAINT fk_goods_receipt_item_warehouse FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) ON DELETE RESTRICT
+  purchase_order_id CHAR(36) NOT NULL,
+  commodity_id VARCHAR(128) NOT NULL,
+  warehouse_id CHAR(36) NULL,
+  quantity INT UNSIGNED NOT NULL,
+  unit_price DECIMAL(14,2) NOT NULL,
+  INDEX idx_po_items_order (purchase_order_id),
+  INDEX idx_po_items_warehouse (warehouse_id),
+  CONSTRAINT chk_purchase_order_item_quantity CHECK (quantity > 0),
+  CONSTRAINT chk_purchase_order_item_price CHECK (unit_price >= 0),
+  CONSTRAINT fk_purchase_order_item_order FOREIGN KEY (purchase_order_id)
+    REFERENCES purchase_orders(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS processed_events (

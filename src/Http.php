@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-namespace Warehouse;
+namespace Supplier;
 
 final class ApiException extends \RuntimeException
 {
@@ -39,16 +39,44 @@ final class Http
         return $body;
     }
 
-    public static function requireRole(array $roles): void
+    /** @param list<string> $roles
+     *  @return array{role: string, supplier_id: ?string}
+     */
+    public static function requireRole(array $roles): array
     {
-        $token = self::bearerToken();
-        foreach ($roles as $role) {
-            $expected = getenv($role . '_TOKEN');
-            if ($expected !== false && $expected !== '' && hash_equals($expected, $token)) {
-                return;
+        $trustedGateway = filter_var(getenv('TRUST_GATEWAY_HEADERS') ?: 'false', FILTER_VALIDATE_BOOLEAN);
+        $role = '';
+        $supplierId = null;
+        if ($trustedGateway) {
+            $role = strtoupper(trim($_SERVER['HTTP_X_ROLE'] ?? ''));
+            $supplierId = self::header('HTTP_X_SUPPLIER_ID');
+        } else {
+            $token = self::bearerToken();
+            foreach ($roles as $allowedRole) {
+                $expected = getenv($allowedRole . '_TOKEN');
+                if ($expected !== false && $expected !== '' && hash_equals($expected, $token)) {
+                    $role = $allowedRole;
+                    break;
+                }
+            }
+            $supplierId = self::header('HTTP_X_SUPPLIER_ID');
+        }
+
+        if (!in_array($role, $roles, true)) {
+            throw new ApiException(403, 'A valid credential for an allowed role is required');
+        }
+        if ($role === 'SUPPLIER_ADMIN' && ($supplierId === null || $supplierId === '')) {
+            throw new ApiException(403, 'X-Supplier-Id is required for supplier administrators');
+        }
+        if ($role === 'SUPPLIER_ADMIN' && !$trustedGateway) {
+            $boundSupplierId = getenv('SUPPLIER_ADMIN_ID');
+            if ($boundSupplierId === false || $boundSupplierId === ''
+                || !hash_equals($boundSupplierId, (string) $supplierId)) {
+                throw new ApiException(403, 'Direct supplier administrator credentials are not scoped to this supplier');
             }
         }
-        throw new ApiException(403, 'A valid token for an allowed role is required');
+
+        return ['role' => $role, 'supplier_id' => $supplierId];
     }
 
     public static function requireInternalToken(): void
@@ -66,5 +94,11 @@ final class Http
             return '';
         }
         return trim($matches[1]);
+    }
+
+    private static function header(string $serverKey): ?string
+    {
+        $value = trim($_SERVER[$serverKey] ?? '');
+        return $value === '' ? null : $value;
     }
 }

@@ -1,76 +1,61 @@
-# Warehouse service (PHP)
+# ms_07 Supplier (PHP)
 
-Warehouse inventory, retail restock fulfillment, supplier purchasing, and goods receipt API. Requires PHP 8.1+ with PDO MySQL; the outbox publisher additionally requires cURL. MySQL 8.0.16+ is recommended for enforced `CHECK` constraints.
+Supplier master data, supplier product offers, and the purchase-order lifecycle. Requires PHP 8.1+, PDO MySQL, and MySQL 8.0.16+ (for enforced `CHECK` constraints). The outbox relay also requires PHP cURL.
 
 ## Setup
 
-1. Import [`database/schema.sql`](database/schema.sql) into MySQL (for example with phpMyAdmin).
-2. Copy `.env.example` to `.env`, set the database connection, and replace all example bearer tokens with long random secrets. The service loads `.env` automatically; externally configured environment variables take precedence.
-3. Configure Apache to allow `.htaccess` overrides and enable `mod_rewrite`. Alternatively, call `index.php` directly with the corresponding route path.
-4. Ensure the PHP `pdo_mysql` extension is enabled. Keep the project directory out of public deployments if you do not need direct HTTP access to it; source/config directories are denied by their `.htaccess` files.
+1. Import [`database/schema.sql`](database/schema.sql) into MySQL.
+2. Copy `.env.example` to `.env`, configure database credentials and replace the example tokens.
+3. Configure Apache to allow `.htaccess` overrides and enable `mod_rewrite`, or run `php -S 127.0.0.1:8086 index.php` for local development.
+4. Configure the gateway `UPSTREAM_SUPPLIER` URL to point at this service. The gateway forwards trusted `X-Role` and `X-Supplier-Id` headers; set `TRUST_GATEWAY_HEADERS=true` only when this service is reachable exclusively through a trusted gateway/network. Direct requests can use the configured bearer tokens; set `SUPPLIER_ADMIN_ID` to bind the direct supplier-admin token to exactly one supplier.
 
-All API responses are JSON. Send `Authorization: Bearer <token>`:
-
-| Token | Access |
-|---|---|
-| `OWNER_TOKEN` | Warehouse master, and stock reads |
-| `WAREHOUSE_MANAGER_TOKEN` | Stock, restock, purchase, and receipt operations |
-| `EVENT_CONSUMER_TOKEN` | `POST /events` only |
-
-`GET /health` checks database connectivity and does not require authentication.
+All API responses are JSON. Admin users have role `SUPPLIER_ADMIN`; their requests must be scoped with `X-Supplier-Id`. Events use a separate `EVENT_CONSUMER_TOKEN`.
 
 ## Endpoints
 
 | Method | Path | Authorization |
 |---|---|---|
-| GET, POST | `/warehouses` | OWNER |
-| GET, PUT, PATCH, DELETE | `/warehouses/{id}` | OWNER |
-| GET | `/stocks?warehouse_id=&product_id=` | WAREHOUSE_MANAGER, OWNER |
-| POST | `/stocks/adjustments` | WAREHOUSE_MANAGER |
-| GET | `/stock-movements?warehouse_id=&product_id=&movement_type=&reference_id=` | WAREHOUSE_MANAGER |
-| GET | `/restock-orders?status=&warehouse_id=` | WAREHOUSE_MANAGER |
-| POST | `/restock-orders/{id}/reject` | WAREHOUSE_MANAGER |
-| GET, POST | `/purchase-requests` | WAREHOUSE_MANAGER |
-| POST | `/goods-receipts` | WAREHOUSE_MANAGER |
+| GET, POST | `/suppliers` | OWNER |
+| GET, PUT, PATCH, DELETE | `/suppliers/{id}` | OWNER |
+| GET, POST | `/supplier-products` | OWNER, SUPPLIER_ADMIN |
+| GET, PUT, PATCH, DELETE | `/supplier-products/{id}` | OWNER, SUPPLIER_ADMIN |
+| GET | `/supplier-products?commodity_id=` | WAREHOUSE_MANAGER |
+| GET | `/purchase-orders`, `/purchase-orders/{id}` | SUPPLIER_ADMIN, WAREHOUSE_MANAGER, OWNER |
+| POST | `/purchase-orders/{id}/confirm` | SUPPLIER_ADMIN |
+| PATCH | `/purchase-orders/{id}/ship` | SUPPLIER_ADMIN |
+| PATCH | `/purchase-orders/{id}/deliver` | SUPPLIER_ADMIN |
+| POST | `/purchase-orders/{id}/cancel` | SUPPLIER_ADMIN, WAREHOUSE_MANAGER |
 | POST | `/events` | EVENT_CONSUMER_TOKEN |
+| GET | `/health` | Public |
 
-Create a warehouse with `{"code":"WH-01","name":"Central warehouse","address":"..."}`.
-
-Set a stock quantity with `POST /stocks/adjustments`:
-
-```json
-{"warehouse_id":"<warehouse-uuid>","product_id":"SKU-1","quantity_delta":50,"min_stock":10,"reason":"Opening stock"}
-```
-
-`quantity_delta` is a signed, non-zero integer. Positive adjustments create `IN` movements; negative adjustments create `OUT` movements and cannot reduce on-hand stock below reservations. `min_stock` may also be set without changing quantity by sending only `warehouse_id`, `product_id`, and `min_stock`.
-
-Create a supplier purchase request with `{"supplier_id":"SUP-1","warehouse_id":"<warehouse-uuid>","items":[{"product_id":"SKU-1","quantity":20}]}`. `warehouse_id` can be specified once at the top level or individually per item. Purchase requests create a `po.requested` outbox event.
+Supplier admins can only access their own catalog and purchase orders. Warehouse managers must supply `commodity_id` when querying offers. Suppliers with purchase orders cannot be deleted; deleting a supplier without orders cascades to its catalog.
 
 ## Event contract
 
-The event consumer accepts:
+The consumer accepts `po.requested` with the event envelope used by the warehouse service:
 
 ```json
-{"event_id":"unique-upstream-event-id","event_type":"restock.requested","payload":{"restock_order_id":"retail-order-id","warehouse_id":"<warehouse-uuid>","retail_id":"retail-id","items":[{"product_id":"SKU-1","quantity":4}]}}
+{
+  "event_id": "unique-upstream-event-id",
+  "event_type": "po.requested",
+  "payload": {
+    "purchase_request_id": "warehouse-request-id",
+    "supplier_id": "supplier-code-or-uuid",
+    "items": [
+      {"warehouse_id": "warehouse-uuid", "product_id": "SKU-1", "quantity": 20}
+    ]
+  }
+}
 ```
 
-Supported `event_type` values: `restock.requested`, `shipment.shipped`, `po.confirmed`, `po.shipped`, and `po.delivered`.
+The supplier resolves its ID/code, snapshots current catalog prices into PO lines, and records the event ID transactionally. A duplicate event is acknowledged without creating another PO. A different event for an already-used `purchase_request_id` returns a conflict. Warehouse IDs are retained per line so requests containing multiple warehouses can be represented; the PO header `warehouse_id` is set when all lines target the same warehouse.
 
-Restock orders reserve all requested lines atomically if available. Otherwise, they enter `WAITING_SUPPLIER` and emit `warehouse.stock.insufficient`. Supplier purchase-order status events correlate by `purchase_request_id` and/or `po_id`; goods can be received after `po.delivered` by posting `{"po_id":"<po-id>","items":[{"product_id":"SKU-1","quantity":10}]}` to `/goods-receipts`. Add `warehouse_id` to a receipt item if that product occurs in multiple warehouses on the PO. A receipt cannot exceed the remaining PO quantity. Receipt stock is posted and waiting restock orders are retried in the same transaction.
+Confirm, ship, deliver, and cancel operations atomically update PO status and add `po.confirmed`, `po.shipped`, `po.delivered`, or `po.cancelled` to the outbox. Allowed transitions are `CREATED → CONFIRMED → SHIPPED → DELIVERED`; only `CREATED` can be cancelled.
 
-When a `shipment.shipped` event arrives, it must identify the `restock_order_id` (or `order_id`). The complete reserved order is deducted from on-hand stock and the reservation released. Duplicate upstream `event_id` values are acknowledged without applying changes again.
+End-to-end cancellation requires the Warehouse consumer in `ms_06_warehouse` to handle `po.cancelled` and mark its request terminal. Existing warehouse databases need a migration that adds `CANCELLED` to the purchase-request status; new installs need the status in their schema.
 
-Outbox events are persisted in the same transaction as the state changes. Configure `EVENT_PUBLISH_URL` to an HTTP event gateway that accepts the envelope:
+Set `EVENT_PUBLISH_URL` and run `php bin/publish-outbox.php` periodically. Failed deliveries are retried with exponential backoff; the receiver should deduplicate using the outbox event ID because HTTP delivery is at-least-once.
 
-```json
-{"event_id":"<uuid>","event_type":"shipment.requested","occurred_at":"...","payload":{}}
-```
+## Integration tests
 
-Run `php bin/publish-outbox.php` periodically (for example, from Windows Task Scheduler or cron). The relay retries failed deliveries with exponential backoff; the gateway should deduplicate by `event_id` because HTTP delivery is at-least-once.
-
-## Notes
-
-- Every stock change and reservation/release writes a `stock_movements` audit row in the same database transaction.
-- `available` is calculated as `quantity - reserved`; the database also enforces `reserved <= quantity`.
-- The stock adjustment endpoint accepts `min_stock` to manage the threshold; threshold-only changes do not create stock movement records because on-hand and reserved stock do not change.
-- Configure TLS and restrict API access at the web server or gateway in production. Bearer secrets should be stored outside source control.
+Run `php tests/run.php` with MySQL available and a database user allowed to create databases. The runner creates and resets only `db_supplier_test` (or `TEST_DB_NAME` ending in `_test`), then checks price snapshots, duplicate events and requests, legal/illegal PO transitions, cancellation outbox events, and supplier isolation.
