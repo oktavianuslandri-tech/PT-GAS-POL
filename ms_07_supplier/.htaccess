@@ -1,0 +1,10 @@
+Options -Indexes
+
+<FilesMatch "^(\.env|.*\.(sql|puml|svg|md|pdf))$">
+    Require all denied
+</FilesMatch>
+
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.php [QSA,L]

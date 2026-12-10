@@ -1,0 +1,21 @@
+{
+    "name": "supply-chain/supplier",
+    "description": "Supplier service",
+    "type": "project",
+    "require": {
+        "php": ">=8.1",
+        "ext-pdo_sqlite": "*"
+    },
+    "suggest": {
+        "ext-curl": "Needed by bin/publish-outbox.php"
+    },
+    "scripts": {
+        "serve": [
+            "Composer\\Config::disableProcessTimeout",
+            "@php -S 127.0.0.1:8086 index.php"
+        ],
+        "setup-db": "@php bin/setup-db.php",
+        "publish-outbox": "@php bin/publish-outbox.php",
+        "test": "@php tests/run.php"
+    }
+}

@@ -1,0 +1,8 @@
+[php]
+version = "8.6"
+
+[format]
+preset = "psr12"
+
+[analyse]
+preset = "essential"
